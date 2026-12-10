@@ -1,0 +1,197 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 10% 99%; /* ah-offwhite */
+    --foreground: 225 9% 17%; /* ah-slate */
+
+    --card: 0 0% 100%; /* ah-white */
+    --card-foreground: 225 9% 17%; /* ah-slate */
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 225 9% 17%;
+
+    --primary: 329 86% 50%; /* ah-magenta */
+    --primary-foreground: 0 0% 100%; /* ah-white */
+
+    --secondary: 55 95% 49%; /* ah-yellow */
+    --secondary-foreground: 225 9% 17%; /* ah-slate */
+    
+    --success: 66 56% 45%; /* ah-lime */
+    --success-foreground: 0 0% 100%;
+
+    --muted: 220 13% 91%;
+    --muted-foreground: 225 9% 45%;
+
+    --accent: 220 14% 96%;
+    --accent-foreground: 225 9% 17%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 329 86% 50%; /* ah-magenta */
+
+    --radius: 0.75rem; /* 12px */
+
+    /* Custom Brand Colors */
+    --ah-magenta: 329 86% 50%;
+    --ah-yellow: 55 95% 49%;
+    --ah-lime: 66 56% 45%;
+    --ah-slate: 225 9% 17%;
+    --ah-white: 0 0% 100%;
+    --ah-offwhite: 240 10% 99%;
+    --ah-green: #ADBC36; /* This is the green from the logo */
+
+    /* Bottom Nav Colors */
+    --brand-pink: #FF2E77;
+    --ink: #1F2937;
+    --ink-muted: #6B7280;
+    --surface: #FFFFFF;
+
+    /* Frame Design Tokens */
+    --brand-magenta: #FF2E77;
+    --avatar-ring-width: 12px;
+    --frame-width: 2px;
+    --frame-width-thick: 4px; /* New thicker border */
+    --frame-radius: 16px;
+    --frame-hover: #FF4C8F;
+    --frame-focus: rgba(255, 46, 119, .25);
+  }
+
+  .dark {
+    /* Keeping dark mode defaults for now, can be themed later if needed */
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+
+    --card: 222.2 84% 4.9%;
+    --card-foreground: 210 40% 98%;
+
+    --popover: 222.2 84% 4.9%;
+    --popover-foreground: 210 40% 98%;
+
+    --primary: 329 86% 60%;
+    --primary-foreground: 225 9% 17%;
+
+    --secondary: 55 95% 55%;
+    --secondary-foreground: 225 9% 17%;
+
+    --muted: 217.2 32.6% 17.5%;
+    --muted-foreground: 215 20.2% 65.1%;
+
+    --accent: 217.2 32.6% 17.5%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 217.2 32.6% 17.5%;
+    --input: 217.2 32.6% 17.5%;
+    --ring: 329 86% 60%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: sans-serif;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply text-ah-slate font-bold;
+  }
+
+  /* Form elements inside boxes */
+  input[type="text"],
+  input[type="number"],
+  select,
+  textarea {
+    border: 2px solid var(--brand-magenta);
+    border-radius: 12px;
+  }
+  input[type="text"]:focus,
+  input[type="number"]:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--frame-focus);
+    border-color: var(--brand-magenta);
+  }
+}
+
+.text-bronze {
+  @apply text-orange-600;
+}
+
+.text-silver {
+  @apply text-gray-400;
+}
+
+.text-gold {
+  @apply text-yellow-500;
+}
+
+.text-platinum {
+  @apply text-blue-400;
+}
+
+@layer utilities {
+  .aspect-w-16 {
+    position: relative;
+    padding-bottom: 56.25%; /* 16:9 aspect ratio */
+  }
+  .aspect-h-9 > * {
+    position: absolute;
+    height: 100%;
+    width: 100%;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+
+  .shimmer {
+    position: relative;
+    overflow: hidden;
+    background-color: var(--background, #e0e0e0);
+  }
+  .shimmer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -150%;
+    width: 150%;
+    height: 100%;
+    background: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(255, 255, 255, 0.4) 50%,
+      transparent 100%
+    );
+    animation: shimmer-animation 2s infinite;
+  }
+
+  @keyframes shimmer-animation {
+    from {
+      left: -150%;
+    }
+    to {
+      left: 150%;
+    }
+  }
+
+  .confetti-container {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 9999;
+  }
+}
