@@ -1,19 +1,20 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Dumbbell, Award, User, Star, PlayCircle, Lock, Users } from 'lucide-react';
+import { Dumbbell, Award, User, Star, PlayCircle, Lock, Users, Crown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePhaseAccess } from '@/hooks/usePhaseAccess';
 import { useAuth } from '@/contexts/AuthContext';
 
 const BottomNav = () => {
   const location = useLocation();
-  const { isAdmin, isCoach } = useAuth();
+  const { isAdmin, isCoach, isOwner } = useAuth();
   
   // Destructure isLoading and phase data from usePhaseAccess hook with defaults
   const phaseAccess = usePhaseAccess() || {};
   const { isLoading } = phaseAccess;
 
   const links = [
+    ...(isOwner ? [{ href: '/owner', label: 'Owner', icon: Crown }] : []),
     { href: '/start-here', label: 'Start', icon: PlayCircle },
     { href: '/training-log', label: 'Log', icon: Dumbbell },
     { href: '/superpower-levels', label: 'Levels', icon: Star },

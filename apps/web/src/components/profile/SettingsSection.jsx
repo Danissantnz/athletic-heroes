@@ -24,8 +24,15 @@ import EditProfileDialog from './EditProfileDialog';
 import ChangePasswordDialog from './ChangePasswordDialog';
 
 const SettingsSection = ({ profile, onProfileUpdate }) => {
-    const { signOut, user } = useAuth();
+    const { signOut, user, isCoach } = useAuth();
     const { isSubscribed, subscription } = useSubscription();
+    const subId = subscription?.stripe_subscription_id || '';
+    const isCompCoach = isCoach || subId.startsWith('comp_');
+    const isClubSub = !isCompCoach && subId.startsWith('club_');
+    const hasValidRenewalDate = Boolean(
+        subscription?.current_period_end &&
+        new Date(subscription.current_period_end).getFullYear() > 1971
+    );
     const navigate = useNavigate();
     const { toast } = useToast();
     const { animationsEnabled, setAnimationsEnabled } = useAnimation();
@@ -93,24 +100,35 @@ const SettingsSection = ({ profile, onProfileUpdate }) => {
                                 <span className="font-semibold text-sm">Subscription Status</span>
                             </div>
                             <span className={`text-xs font-bold px-2 py-1 rounded-full ${isSubscribed ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
-                                {isSubscribed ? 'ACTIVE' : 'FREE / INACTIVE'}
+                                {isCompCoach ? 'PARTNER COACH' : isClubSub ? 'CLUB ACCESS' : isSubscribed ? 'ACTIVE' : 'FREE / INACTIVE'}
                             </span>
                         </div>
                         
-                        {isSubscribed && subscription && (
+                        {isCompCoach ? (
+                            <div className="text-xs text-muted-foreground">
+                                <p>Complimentary Partner Coach access — all 3 phases unlocked.</p>
+                            </div>
+                        ) : isClubSub ? (
+                            <div className="text-xs text-muted-foreground">
+                                <p>
+                                    Club Programme access
+                                    {hasValidRenewalDate ? ` — active until ${new Date(subscription.current_period_end).toLocaleDateString()}` : ''}.
+                                </p>
+                            </div>
+                        ) : isSubscribed && hasValidRenewalDate ? (
                             <div className="text-xs text-muted-foreground">
                                 <p>Renews: {new Date(subscription.current_period_end).toLocaleDateString()}</p>
                             </div>
-                        )}
+                        ) : null}
                         
                         <div className="flex gap-2 mt-2">
                              <Button variant="outline" size="sm" asChild className="flex-1">
-                                <Link to="/subscription">
-                                    {isSubscribed ? 'Manage Plan' : 'Upgrade Now'}
+                                <Link to={isCompCoach ? '/coach' : '/subscription'}>
+                                    {isCompCoach ? 'Open Coach Portal' : isSubscribed ? 'Manage Plan' : 'Upgrade Now'}
                                 </Link>
                             </Button>
                             
-                            {isSubscribed && (
+                            {isSubscribed && !isCompCoach && !isClubSub && (
                                 <Button 
                                     variant="destructive" 
                                     size="sm" 
