@@ -155,10 +155,10 @@ const SignUpForm = () => {
           value={clubCode}
           onChange={(e) => setClubCode(e.target.value.toUpperCase())}
           placeholder="e.g. TEATATU26"
-          className="w-full rounded-md border px-3 py-2 text-foreground font-mono uppercase tracking-wider"
+          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-foreground font-mono uppercase tracking-wider focus:border-primary focus:outline-none"
         />
         <p className="text-xs text-muted-foreground mt-1">
-          Joining through a tennis club or coach? Enter their code here to unlock term access with no credit card needed.
+          Joining through a club or coach? Enter their code to unlock term access with no credit card needed — or leave blank to sign up individually.
         </p>
       </div>
 
