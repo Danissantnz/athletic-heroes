@@ -1,3 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /owner
+Disallow: /admin
+Disallow: /reset-password
+Disallow: /auth/callback
+Disallow: /signup-success
 Sitemap: https://athleticheroes.app/sitemap.xml
