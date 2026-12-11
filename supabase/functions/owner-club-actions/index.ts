@@ -62,6 +62,7 @@ Deno.serve(async (req) => {
         { data: coaches, error: coachesErr },
         { data: clubStudents },
         { data: rawInvoices, error: invErr },
+        { data: agreements, error: agErr },
       ] = await Promise.all([
         admin.from("clubs").select("*").order("created_at", { ascending: false }),
         admin
@@ -71,11 +72,13 @@ Deno.serve(async (req) => {
           .order("full_name", { ascending: true }),
         admin.from("profiles").select("id, club_id").not("club_id", "is", null),
         admin.from("club_invoices").select("*").order("sent_at", { ascending: false }),
+        admin.from("club_agreements").select("*").order("signed_at", { ascending: false }),
       ]);
 
       if (clubsErr) throw clubsErr;
       if (coachesErr) throw coachesErr;
       if (invErr) throw invErr;
+      if (agErr) throw agErr;
 
       // Auto-sync live Stripe status for any currently open invoices
       const invoices = [...(rawInvoices || [])];
@@ -141,7 +144,7 @@ Deno.serve(async (req) => {
         coach_email: c.coach_user_id ? coachMap[c.coach_user_id]?.email || null : null,
       }));
 
-      return reply({ clubs: enrichedClubs, coaches: coaches || [], invoices });
+      return reply({ clubs: enrichedClubs, coaches: coaches || [], invoices, agreements: agreements || [] });
     }
 
     // 2. GRANT OR REVOKE COACH ROLE BY EMAIL
@@ -347,6 +350,9 @@ Deno.serve(async (req) => {
         price_per_seat: pricePerSeat,
         currency,
         renewal_reminder_sent_at: null,
+        mou_signed_at: null,
+        mou_agreement_id: null,
+        mou_pdf_path: null,
       };
       if (accessCode) updates.access_code = accessCode;
 
@@ -520,6 +526,20 @@ Deno.serve(async (req) => {
         .eq("stripe_invoice_id", stripeInvoiceId);
 
       return reply({ success: true, invoiceId: stripeInvoiceId, status: voided.status || "void" });
+    }
+
+    // 7. GET SIGNED DOWNLOAD URL FOR ANY CLUB MOU PDF (OWNER ONLY)
+    if (action === "get_mou_download_url") {
+      const pdfPath = String(body.pdfPath || "").trim();
+      if (!pdfPath) return reply({ error: "Missing pdfPath." }, 400);
+
+      const { data: signed, error: signErr } = await admin.storage
+        .from("club-agreements")
+        .createSignedUrl(pdfPath, 300);
+      if (signErr || !signed?.signedUrl) {
+        throw signErr || new Error("Could not generate download link.");
+      }
+      return reply({ success: true, url: signed.signedUrl });
     }
 
     return reply({ error: `Unknown action: ${action}` }, 400);

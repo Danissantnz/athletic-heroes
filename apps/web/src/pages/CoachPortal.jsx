@@ -36,10 +36,14 @@ import {
   RefreshCw,
   QrCode,
   Download,
+  FileText,
+  ExternalLink,
+  ShieldCheck,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { generatePhaseCertificate } from '@/lib/generateCertificateWithOverlay';
 import { calculateSuperpowerLevel } from '@/lib/calculateSuperpowerLevel';
+import { buildClubMouSections, generateSignedMouPdf } from '@/lib/clubMou';
 
 const COACH_BENEFITS = [
   {
@@ -111,6 +115,13 @@ const CoachPortal = () => {
   const [downloadingCert, setDownloadingCert] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [downloadingQr, setDownloadingQr] = useState(false);
+  const [clubInvoices, setClubInvoices] = useState([]);
+  const [clubAgreements, setClubAgreements] = useState([]);
+  const [mouAgreed, setMouAgreed] = useState(false);
+  const [mouSignature, setMouSignature] = useState('');
+  const [mouTitle, setMouTitle] = useState('Head Coach / Club Representative');
+  const [signingMou, setSigningMou] = useState(false);
+  const [downloadingMouId, setDownloadingMouId] = useState(null);
 
   const handleDownloadQrPoster = async () => {
     if (!selectedClub || !qrDataUrl) return;
@@ -460,6 +471,22 @@ const CoachPortal = () => {
         if (studentsError) throw studentsError;
         setStudents(studentRows || []);
 
+        const [{ data: invRows }, { data: agRows }] = await Promise.all([
+          supabase
+            .from('club_invoices')
+            .select('*')
+            .eq('club_id', selectedClub.id)
+            .order('sent_at', { ascending: false }),
+          supabase
+            .from('club_agreements')
+            .select('*')
+            .eq('club_id', selectedClub.id)
+            .order('signed_at', { ascending: false }),
+        ]);
+        setClubInvoices(invRows || []);
+        setClubAgreements(agRows || []);
+        setMouSignature((prev) => prev || profile?.full_name || '');
+
         const studentIds = (studentRows || []).map((s) => s.id);
         if (studentIds.length > 0) {
           const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -528,6 +555,87 @@ const CoachPortal = () => {
       setTimeout(() => setCopiedField(null), 2000);
     } catch {
       toast({ title: 'Copy failed', description: 'Please copy manually.', variant: 'destructive' });
+    }
+  };
+
+  const handleSignMou = async (e) => {
+    e.preventDefault();
+    if (!selectedClub) return;
+    if (!mouAgreed) {
+      toast({ title: 'Please tick the agreement checkbox first', variant: 'destructive' });
+      return;
+    }
+    if (mouSignature.trim().length < 2) {
+      toast({ title: 'Please type your full name to sign', variant: 'destructive' });
+      return;
+    }
+    setSigningMou(true);
+    try {
+      const signedAtIso = new Date().toISOString();
+      const { pdfBase64, mouText, isNz } = await generateSignedMouPdf({
+        club: selectedClub,
+        coachName: profile?.full_name || mouSignature.trim(),
+        coachEmail: user?.email || '',
+        typedSignature: mouSignature.trim(),
+        coachTitle: mouTitle.trim() || 'Head Coach / Club Representative',
+        signedAtIso,
+      });
+
+      const { data, error } = await supabase.functions.invoke('sign-club-mou', {
+        body: {
+          action: 'sign_mou',
+          clubId: selectedClub.id,
+          typedSignature: mouSignature.trim(),
+          coachTitle: mouTitle.trim() || 'Head Coach / Club Representative',
+          mouText,
+          pdfBase64,
+          isNz,
+        },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message || 'Could not sign agreement.');
+
+      // Update local state immediately so the Club Access Code & QR Poster unlock right away
+      setClubs((prev) =>
+        prev.map((c) =>
+          c.id === selectedClub.id
+            ? {
+                ...c,
+                mou_signed_at: data.mou_signed_at,
+                mou_agreement_id: data.agreement?.id || c.mou_agreement_id,
+                mou_pdf_path: data.mou_pdf_path,
+              }
+            : c,
+        ),
+      );
+      if (data.agreement) {
+        setClubAgreements((prev) => [data.agreement, ...prev]);
+      }
+      setMouAgreed(false);
+      toast({
+        title: 'Agreement Signed — Club Code Unlocked!',
+        description: 'A signed PDF copy has been saved to your portal and emailed to you and Hugo.',
+      });
+    } catch (err) {
+      toast({ title: 'Signing failed', description: err.message, variant: 'destructive' });
+    } finally {
+      setSigningMou(false);
+    }
+  };
+
+  const handleDownloadMouPdf = async (agreementId, pdfPath) => {
+    setDownloadingMouId(agreementId || pdfPath || 'active');
+    try {
+      const { data, error } = await supabase.functions.invoke('sign-club-mou', {
+        body: { action: 'get_download_url', agreementId, pdfPath },
+      });
+      if (error || data?.error || !data?.url) {
+        throw new Error(data?.error || error?.message || 'Could not open PDF.');
+      }
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast({ title: 'Download failed', description: err.message, variant: 'destructive' });
+    } finally {
+      setDownloadingMouId(null);
     }
   };
 
@@ -975,12 +1083,135 @@ const CoachPortal = () => {
             </Card>
           </div>
 
+          {!selectedClub.mou_signed_at ? (
+            <Card className="border-2 border-ah-magenta/40 bg-white shadow-sm">
+              <CardHeader className="pb-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ah-magenta">
+                  <FileText className="h-4 w-4" />
+                  Final Step Before Launching Your Squad
+                </div>
+                <CardTitle className="text-xl">
+                  Review &amp; Sign Partner Club Agreement (MOU) — {selectedClub.term_name || 'Current Term'}
+                </CardTitle>
+                <CardDescription>
+                  Please review and electronically sign your term agreement below. As soon as you sign, your unique Club Access Code, invite link, and printable QR poster unlock immediately, and a PDF copy is saved here for your records.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {(() => {
+                  const mouInfo = buildClubMouSections(
+                    selectedClub,
+                    profile?.full_name || user?.email,
+                    user?.email || '',
+                  );
+                  return (
+                    <div className="max-h-72 overflow-y-auto rounded-xl border bg-slate-50 p-4 space-y-3 text-sm text-slate-700 leading-relaxed">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b text-xs font-semibold text-ah-slate">
+                        <span>Club: {selectedClub.name}</span>
+                        <span>Term: {mouInfo.termName} ({mouInfo.startLabel} – {mouInfo.endLabel})</span>
+                        <span className="text-ah-magenta">
+                          Min: {mouInfo.seats} students × ${mouInfo.rate.toFixed(2)} {mouInfo.currency}{' '}
+                          {mouInfo.isNz ? '+ 15% GST' : '(0% export GST)'}
+                        </span>
+                      </div>
+                      {mouInfo.sections.map((sec) => (
+                        <div key={sec.heading}>
+                          <h4 className="font-bold text-ah-slate text-xs uppercase tracking-wide mb-1">
+                            {sec.heading}
+                          </h4>
+                          <p className="text-xs text-slate-600">{sec.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                <form onSubmit={handleSignMou} className="space-y-4 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-ah-slate mb-1">
+                        Your Full Name (Electronic Signature) *
+                      </label>
+                      <Input
+                        value={mouSignature}
+                        onChange={(e) => setMouSignature(e.target.value)}
+                        placeholder="e.g. Alex Coach"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-ah-slate mb-1">
+                        Role / Title *
+                      </label>
+                      <Input
+                        value={mouTitle}
+                        onChange={(e) => setMouTitle(e.target.value)}
+                        placeholder="e.g. Head Coach / Club Director"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <input
+                      type="checkbox"
+                      checked={mouAgreed}
+                      onChange={(e) => setMouAgreed(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-ah-magenta rounded"
+                    />
+                    <span className="text-xs text-slate-700 leading-relaxed">
+                      I confirm I am authorized to accept this Partner Club Memorandum of Understanding on behalf of{' '}
+                      <strong>{selectedClub.name}</strong>, including the minimum student commitment, invoicing terms, and injury/liability waiver above.
+                    </span>
+                  </label>
+
+                  <Button type="submit" size="lg" disabled={signingMou || !mouAgreed} className="w-full sm:w-auto">
+                    {signingMou ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Generating Signed PDF &amp; Unlocking...
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="mr-2 h-4 w-4" />
+                        Sign Agreement &amp; Unlock Club Code
+                      </>
+                    )}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          ) : (
           <Card className="bg-slate-50 border-slate-200">
             <CardHeader className="pb-3">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Share2 className="h-5 w-5 text-ah-magenta" />
-                Invite Your Students (No Credit Card Required)
-              </CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Share2 className="h-5 w-5 text-ah-magenta" />
+                  Invite Your Students (No Credit Card Required)
+                </CardTitle>
+                <div className="flex items-center gap-2">
+                  <Badge className="bg-green-100 text-green-800 border-green-200 hover:bg-green-100">
+                    <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                    MOU Signed {formatDate(selectedClub.mou_signed_at)}
+                  </Badge>
+                  {selectedClub.mou_pdf_path && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs"
+                      disabled={downloadingMouId === (selectedClub.mou_agreement_id || selectedClub.mou_pdf_path)}
+                      onClick={() => handleDownloadMouPdf(selectedClub.mou_agreement_id, selectedClub.mou_pdf_path)}
+                    >
+                      {downloadingMouId === (selectedClub.mou_agreement_id || selectedClub.mou_pdf_path) ? (
+                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                      ) : (
+                        <Download className="h-3 w-3 mr-1" />
+                      )}
+                      Signed MOU (PDF)
+                    </Button>
+                  )}
+                </div>
+              </div>
               <CardDescription>
                 Share your club code, invite link, or printable QR poster with parents so their child unlocks Athletic Heroes for the term. Each new term gets a fresh code &amp; QR poster for new students — returning students stay unlocked automatically!
               </CardDescription>
@@ -1047,6 +1278,7 @@ const CoachPortal = () => {
               )}
             </CardContent>
           </Card>
+          )}
 
           <Card>
             <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1177,6 +1409,146 @@ const CoachPortal = () => {
                       })}
                     </tbody>
                   </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Club Invoices & Agreements */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Receipt className="h-5 w-5 text-ah-magenta" />
+                Invoices &amp; Signed Agreements
+              </CardTitle>
+              <CardDescription>
+                View and pay your Athletic Heroes term invoices online, download receipts/PDFs, and access your signed Partner Club MOUs anytime.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {/* Invoices Table */}
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
+                  Term Invoices ({clubInvoices.length})
+                </h4>
+                {clubInvoices.length === 0 ? (
+                  <p className="text-sm text-muted-foreground rounded-lg border bg-slate-50 px-4 py-3">
+                    No invoices issued yet. Stripe invoices are sent approximately 2 weeks after your term starts.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-50 border-b text-xs uppercase text-muted-foreground">
+                        <tr>
+                          <th className="py-2.5 px-3 text-left">Term</th>
+                          <th className="py-2.5 px-3 text-left">Issued</th>
+                          <th className="py-2.5 px-3 text-left">Students</th>
+                          <th className="py-2.5 px-3 text-left">Total</th>
+                          <th className="py-2.5 px-3 text-left">Status</th>
+                          <th className="py-2.5 px-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {clubInvoices.map((inv) => {
+                          const status = String(inv.status || 'open').toLowerCase();
+                          const isPaid = status === 'paid';
+                          const isOpen = status === 'open';
+                          return (
+                            <tr key={inv.id} className="hover:bg-slate-50/60">
+                              <td className="py-2.5 px-3 font-medium text-ah-slate">
+                                {inv.term_name || 'Term Invoice'}
+                              </td>
+                              <td className="py-2.5 px-3 text-muted-foreground">
+                                {formatDate(inv.sent_at)}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {inv.seats_billed ?? '—'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-ah-slate">
+                                ${Number(inv.total_amount || 0).toFixed(2)}{' '}
+                                {String(inv.currency || 'NZD').toUpperCase()}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {isPaid ? (
+                                  <Badge className="bg-green-100 text-green-800 border-green-200 hover:bg-green-100">
+                                    Paid{inv.paid_at ? ` • ${formatDate(inv.paid_at)}` : ''}
+                                  </Badge>
+                                ) : isOpen ? (
+                                  <Badge className="bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-100">
+                                    Payment Due
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" className="text-muted-foreground">
+                                    {status.toUpperCase()}
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                {inv.hosted_invoice_url ? (
+                                  <Button
+                                    size="sm"
+                                    variant={isOpen ? 'default' : 'outline'}
+                                    asChild
+                                    className="h-7 text-xs"
+                                  >
+                                    <a href={inv.hosted_invoice_url} target="_blank" rel="noopener noreferrer">
+                                      <ExternalLink className="h-3 w-3 mr-1" />
+                                      {isOpen ? 'Pay Online' : 'View / PDF'}
+                                    </a>
+                                  </Button>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Signed MOUs Archive */}
+              {clubAgreements.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
+                    Signed Partner Club Agreements ({clubAgreements.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {clubAgreements.map((ag) => (
+                      <div
+                        key={ag.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3.5 py-2.5 text-sm"
+                      >
+                        <div>
+                          <div className="font-semibold text-ah-slate">
+                            {ag.term_name || 'Term Agreement'} — Signed by {ag.typed_signature}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Signed {formatDate(ag.signed_at)} &bull; Min {ag.committed_seats} students @ $
+                            {Number(ag.price_per_seat || 0).toFixed(2)} {String(ag.currency || 'NZD').toUpperCase()}
+                          </div>
+                        </div>
+                        {ag.pdf_path && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={downloadingMouId === ag.id}
+                            onClick={() => handleDownloadMouPdf(ag.id, ag.pdf_path)}
+                          >
+                            {downloadingMouId === ag.id ? (
+                              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                            ) : (
+                              <Download className="h-3 w-3 mr-1" />
+                            )}
+                            Download PDF
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </CardContent>

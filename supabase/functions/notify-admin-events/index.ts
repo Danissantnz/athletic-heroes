@@ -9,7 +9,7 @@ const corsHeaders = {
 };
 
 interface NotifyPayload {
-  event: "signup" | "subscription_started" | "subscription_canceled" | "club_joined" | "club_overage" | "club_inquiry" | "club_renewal_due" | "club_renewal_request" | "club_renewal_coach_notice" | "club_approved_coach_notice" | "test";
+  event: "signup" | "subscription_started" | "subscription_canceled" | "club_joined" | "club_overage" | "club_inquiry" | "club_renewal_due" | "club_renewal_request" | "club_renewal_coach_notice" | "club_approved_coach_notice" | "club_mou_signed" | "test";
   toEmail?: string;
   replyTo?: string;
   email?: string;
@@ -111,6 +111,22 @@ const buildEmail = (p: NotifyPayload) => {
       ...(userName ? [["Student Name", userName] as [string, string]] : []),
       ["Action Needed", "Student was granted access automatically. Invoice coach for extra seat(s) and update committed_seats in Supabase."],
       ["Time", when],
+    ];
+  } else if (p.event === "club_mou_signed") {
+    subject = `Partner Club Agreement (MOU) Signed: ${p.clubName || "Club"} (${p.termName || "Term"})`;
+    badge = "MOU SIGNED";
+    badgeBg = "#16A34A";
+    badgeColor = "#FFFFFF";
+    heading = `Partner Club Agreement Signed — ${escapeHtml(p.clubName || "Club")}`;
+    rows = [
+      ["Club", escapeHtml(p.clubName || "Club")],
+      ["Term", escapeHtml(p.termName || "Current Term")],
+      ["Signed By", `${userName || userEmail} (${userEmail})`],
+      ...(p.committedSeats ? [["Minimum Committed Seats", `${p.committedSeats} students`] as [string, string]] : []),
+      ...(p.endsAt ? [["Term Ends", escapeHtml(p.endsAt)] as [string, string]] : []),
+      ...(p.details ? [["Summary", escapeHtml(p.details)] as [string, string]] : []),
+      ["PDF Copy", "Saved securely in Athletic Heroes — downloadable anytime from Coach Portal & Owner Hub."],
+      ["Signed At", when],
     ];
   } else if (p.event === "club_inquiry") {
     subject = `Coach Programme Request: ${p.email || "Coach"}`;

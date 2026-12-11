@@ -23,6 +23,8 @@ import {
   Download,
   Pencil,
   Archive,
+  FileText,
+  ShieldCheck,
 } from 'lucide-react';
 
 const OwnerHub = () => {
@@ -33,6 +35,8 @@ const OwnerHub = () => {
   const [clubs, setClubs] = useState([]);
   const [coaches, setCoaches] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [agreements, setAgreements] = useState([]);
+  const [downloadingMouPath, setDownloadingMouPath] = useState(null);
   const [coachToRevoke, setCoachToRevoke] = useState(null);
   const [invoiceToVoid, setInvoiceToVoid] = useState(null);
   const [voidingInvoice, setVoidingInvoice] = useState(false);
@@ -203,6 +207,7 @@ const OwnerHub = () => {
       setClubs(data.clubs || []);
       setCoaches(data.coaches || []);
       setInvoices(data.invoices || []);
+      setAgreements(data.agreements || []);
     } catch (err) {
       toast({
         title: 'Could not load Owner Hub',
@@ -211,6 +216,24 @@ const OwnerHub = () => {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDownloadMou = async (pdfPath) => {
+    if (!pdfPath) return;
+    setDownloadingMouPath(pdfPath);
+    try {
+      const { data, error } = await supabase.functions.invoke('owner-club-actions', {
+        body: { action: 'get_mou_download_url', pdfPath },
+      });
+      if (error || data?.error || !data?.url) {
+        throw new Error(data?.error || error?.message || 'Could not open MOU PDF.');
+      }
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast({ title: 'Download Failed', description: err.message, variant: 'destructive' });
+    } finally {
+      setDownloadingMouPath(null);
     }
   };
 
@@ -513,6 +536,21 @@ const OwnerHub = () => {
                                 Invoice Ready to Send
                               </Badge>
                             )}
+                            {c.mou_signed_at ? (
+                              <button
+                                type="button"
+                                onClick={() => c.mou_pdf_path && handleDownloadMou(c.mou_pdf_path)}
+                                className="inline-flex items-center gap-1 rounded-full bg-green-100 border border-green-200 px-2.5 py-0.5 text-xs font-semibold text-green-800 hover:bg-green-200 transition-colors"
+                                title="Download signed MOU PDF"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                MOU Signed ({formatDate(c.mou_signed_at)})
+                              </button>
+                            ) : (
+                              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+                                Awaiting MOU Signature
+                              </Badge>
+                            )}
                           </div>
                           <div className="text-xs text-muted-foreground">
                             Coach: <strong>{c.coach_name || '—'}</strong> ({c.coach_email || '—'})
@@ -761,6 +799,86 @@ const OwnerHub = () => {
                                 </Button>
                               )}
                             </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 5. PERMANENT SIGNED CLUB AGREEMENTS (MOU ARCHIVE) */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-ah-magenta" />
+                Signed Club Agreements / MOUs ({agreements.length})
+              </CardTitle>
+              <CardDescription>
+                Permanent archive of every electronically signed Partner Club MOU — never deleted even if a club is archived or renewed.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {agreements.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-6 text-center">
+                  No MOUs signed yet. Once a coach signs their agreement inside the Coach Portal, their stamped PDF copy will appear here permanently.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="border-b text-xs uppercase text-muted-foreground">
+                      <tr>
+                        <th className="py-2.5 pr-3">Signed Date</th>
+                        <th className="py-2.5 px-3">Club &amp; Coach</th>
+                        <th className="py-2.5 px-3">Term</th>
+                        <th className="py-2.5 px-3">Commitment</th>
+                        <th className="py-2.5 pl-3 text-right">Signed PDF</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {agreements.map((ag) => (
+                        <tr key={ag.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 pr-3 text-xs text-muted-foreground whitespace-nowrap">
+                            {formatDate(ag.signed_at)}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-medium text-ah-slate">{ag.club_name}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {ag.typed_signature} ({ag.coach_title || 'Coach'}) &bull; {ag.coach_email}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-xs">
+                            <div>{ag.term_name || '—'}</div>
+                            <div className="text-muted-foreground">
+                              {formatDate(ag.term_start_date)} → {formatDate(ag.term_end_date)}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-xs whitespace-nowrap">
+                            <strong>{ag.committed_seats} seats</strong> × ${Number(ag.price_per_seat || 0).toFixed(2)}{' '}
+                            {String(ag.currency || 'NZD').toUpperCase()}
+                            {ag.is_nz ? ' + GST' : ' (0% export)'}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right">
+                            {ag.pdf_path ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs"
+                                disabled={downloadingMouPath === ag.pdf_path}
+                                onClick={() => handleDownloadMou(ag.pdf_path)}
+                              >
+                                {downloadingMouPath === ag.pdf_path ? (
+                                  <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                                ) : (
+                                  <Download className="h-3 w-3 mr-1" />
+                                )}
+                                Download PDF
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}
