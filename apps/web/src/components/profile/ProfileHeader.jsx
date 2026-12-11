@@ -4,6 +4,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabase';
 import { User, Upload, Loader2, Edit } from 'lucide-react';
 import { getProfilePictureUrl } from '@/lib/getProfilePictureUrl';
+import { compressProfileImage } from '@/lib/compressProfileImage';
 import EditProfileDialog from './EditProfileDialog';
 import { Button } from '@/components/ui/button';
 
@@ -50,23 +51,14 @@ const ProfileHeader = ({ profile, onProfileUpdate }) => {
             const file = event.target.files?.[0];
             if (!file || !user) return;
 
-            // 100KB file size validation
-            if (file.size > 102400) {
-                toast({ 
-                    title: "File too large", 
-                    description: "Profile picture must be smaller than 100KB. Please choose a smaller image.", 
-                    variant: "destructive" 
-                });
-                event.target.value = '';
-                return;
-            }
-
             setUploading(true);
 
-            const fileExt = file.name.split('.').pop();
-            const filePath = `${user.id}/${Date.now()}.${fileExt}`;
+            const optimizedFile = await compressProfileImage(file);
+            const filePath = `${user.id}/${Date.now()}.jpg`;
 
-            const { error: uploadError } = await supabase.storage.from('profilepictures').upload(filePath, file);
+            const { error: uploadError } = await supabase.storage
+                .from('profilepictures')
+                .upload(filePath, optimizedFile, { contentType: 'image/jpeg' });
             if (uploadError) throw uploadError;
 
             const { error: updateError } = await supabase.from('profiles').update({ avatar_url: filePath }).eq('id', user.id);

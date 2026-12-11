@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Loader2, User, Upload } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { getProfilePictureUrl } from '@/lib/getProfilePictureUrl';
+import { compressProfileImage } from '@/lib/compressProfileImage';
 
 const EditProfileDialog = ({ open, onOpenChange, profileData, onProfileUpdate }) => {
     const { user, triggerAssessmentRefresh } = useAuth();
@@ -48,24 +49,14 @@ const EditProfileDialog = ({ open, onOpenChange, profileData, onProfileUpdate })
             const file = event.target.files?.[0];
             if (!file || !user) return;
 
-            if (file.size > 102400) {
-                toast({ 
-                    title: "File too large", 
-                    description: "Profile picture must be smaller than 100KB. Please choose a smaller image.", 
-                    variant: "destructive" 
-                });
-                event.target.value = '';
-                return;
-            }
-
             setUploading(true);
 
-            const fileExt = file.name.split('.').pop();
-            const filePath = `${user.id}/${Date.now()}.${fileExt}`;
+            const optimizedFile = await compressProfileImage(file);
+            const filePath = `${user.id}/${Date.now()}.jpg`;
 
             const { error: uploadError } = await supabase.storage
                 .from('profilepictures')
-                .upload(filePath, file);
+                .upload(filePath, optimizedFile, { contentType: 'image/jpeg' });
                 
             if (uploadError) throw uploadError;
 
